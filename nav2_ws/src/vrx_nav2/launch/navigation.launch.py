@@ -13,7 +13,7 @@ def generate_launch_description():
     nodes = ['map_server', 'planner_server', 'controller_server', 'bt_navigator', 'waypoint_follower']
     actions = [DeclareLaunchArgument('start_sim', default_value='true'),
                DeclareLaunchArgument('initially_armed', default_value='false'),
-               DeclareLaunchArgument('localization', default_value='gps_imu', choices=['gps_imu', 'ground_truth']),
+               DeclareLaunchArgument('localization', default_value='gps_imu', choices=['gps_imu']),
                DeclareLaunchArgument('camera_rate', default_value='2.0'),
                DeclareLaunchArgument('map', default_value=os.path.join(share, 'config', 'open_water.yaml'),
                                      description='Water prior YAML; water.yaml restores the original bounded demo course'),

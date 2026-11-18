@@ -11,7 +11,7 @@ import numpy as np
 import rclpy
 from rclpy.node import Node
 from rclpy.clock import Clock, ClockType
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import qos_profile_sensor_data, QoSProfile, DurabilityPolicy
 from rclpy.time import Time
 from sensor_msgs.msg import Imu, NavSatFix
 from nav_msgs.msg import Odometry
@@ -19,7 +19,7 @@ from geometry_msgs.msg import TransformStamped
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformListener, TransformBroadcaster, StaticTransformBroadcaster, TransformException
 from .core import BASE_FRAME, HULL_FRAME, quat_mul, quat_yaw, yaw_quat
-from .localization_math import rotation, ecef, enu_rotation, antenna_to_hull, InputFreshness, GyroLowPass
+from .localization_math import rotation, ecef, enu_rotation, antenna_to_hull, georeferenced_alignment, InputFreshness, GyroLowPass
 
 
 def quaternion(msg):
@@ -33,6 +33,10 @@ def set_quaternion(msg, q):
 class SensorLocalization(Node):
     def __init__(self):
         super().__init__('sensor_localization')
+        # Fixed georeference from Sydney Regatta's SDF, not the boat spawn pose.
+        for name, value in [('world_latitude', -33.724223), ('world_longitude', 150.679736), ('world_altitude', 0.)]:
+            self.declare_parameter(name, value)
+        self.world_reference = tuple(self.get_parameter(k).value for k in ('world_latitude', 'world_longitude', 'world_altitude'))
         self.buffer = Buffer()
         self.listener = TransformListener(self.buffer, self)
         self.tf = TransformBroadcaster(self)
@@ -52,6 +56,8 @@ class SensorLocalization(Node):
         self.imu_pub = self.create_publisher(Imu, '/nav/localization/imu', 10)
         self.odom_pub = self.create_publisher(Odometry, '/nav/odom', 10)
         self.status_pub = self.create_publisher(String, '/nav/localization/status', 10)
+        self.alignment_pub = self.create_publisher(TransformStamped, '/nav/localization/world_to_map',
+                                                  QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_subscription(Imu, '/wamv/sensors/imu/imu/data', self.on_imu, qos_profile_sensor_data)
         self.create_subscription(NavSatFix, '/wamv/sensors/gps/gps/fix', self.on_gps, qos_profile_sensor_data)
         self.create_subscription(Odometry, '/nav/localization/filtered', self.on_filtered, 10)
@@ -123,6 +129,15 @@ class SensorLocalization(Node):
                 # Origin at initial hull, not at the GPS antenna.
                 self.initial_lever = rotation(self.imu[1]) @ lever
                 self.datum = point
+                translation, orientation = georeferenced_alignment(self.world_reference,
+                    (msg.latitude, msg.longitude, msg.altitude), self.initial_lever, self.yaw0)
+                alignment = TransformStamped()
+                alignment.header = copy.deepcopy(msg.header)
+                alignment.header.frame_id, alignment.child_frame_id = 'map', 'gazebo_world'
+                alignment.transform.translation.x, alignment.transform.translation.y, alignment.transform.translation.z = map(float, translation)
+                set_quaternion(alignment.transform.rotation, orientation)
+                # Message for GUI coordinate conversion only; not part of /tf.
+                self.alignment_pub.publish(alignment)
                 self.get_logger().info('Local GPS datum initialized; +x = initial IMU heading, +y = left')
             enu = self.earth_to_enu @ (point-self.datum)
             hull = antenna_to_hull(enu, self.initial_lever, self.imu[1], lever, self.enu_to_local)

@@ -1,10 +1,12 @@
 # GPS + IMU localization baseline
 
 Default startup is unchanged: `bash nav2_ws/run.sh`, after rebuilding the package.
-Stop the previous simulation before rebuilding/restarting. To compare the old
-baseline, use `bash nav2_ws/run.sh localization:=ground_truth` instead.
-The launch choices are exclusive: the old ground-truth node is not started in
-GPS/IMU mode. No ROS/Gazebo packages or VRX source were modified.
+Stop the previous simulation before rebuilding/restarting. As of November 18,
+the ground-truth fallback is removed, including its launch mode and console
+entry point. No model/world pose topics are consumed by navigation or clicking.
+See [SENSOR_ONLY.md](SENSOR_ONLY.md) for the newer interface/TF and validation audit.
+Older measurements below are retained as historical evidence. No ROS/Gazebo
+packages or VRX source were modified.
 
 ## Inputs and estimation
 

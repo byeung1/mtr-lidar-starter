@@ -1,0 +1,4 @@
+PASS: out-of-map click rejected
+Navigating to 3.94, 0.06
+PASS: reached goal, error 0.939 m
+PASS: Stop canceled goal and disarmed thrust

@@ -9,8 +9,9 @@ integration, and zero-thrust responses to missing sensor/pose/command inputs.
 **Experiments in this guide:** detouring around a box, rejecting a blocked route,
 and choosing whether a gap is passable. Their obstacle layouts are provided here;
 successful avoidance and physical clearance have not yet been validated.
-The merged clicking feature builds and the combined automated suite passes
-36 tests; actual GUI clicking has not yet been tested. GPS/IMU localization
+The clicking feature builds, and the sensor-only transport smoke test has passed
+a nearby goal and Stop command; actual mouse picking in the GUI remains untested
+after the sensor-only conversion. GPS/IMU localization
 completed a single four-metre goal; the recorded two-waypoint/combined-viewer
 tests used the earlier ground-truth baseline.
 
@@ -62,6 +63,12 @@ simulation. See [localization details](../results/LOCALIZATION.md).
 Keep this terminal running. Do not also launch `competition.launch.py`, another
 `run.sh`, another LiDAR bridge, or bag playback. The navigation model retains
 10 Hz LiDAR and reduces the three camera feeds to 2 Hz to reduce rendering load.
+Always use this `run.sh` entry point: it now rejects duplicate sessions and
+existing Sydney servers and cleans descendants when the terminal is terminated.
+Wait for shutdown to finish before restarting. Do not press Gazebo Reset with
+Nav2 running. After a reset or backward-clock/TF warning, disarm and restart the
+whole session. A single ROS `/clock` publisher can still forward several Gazebo
+clocks; `gz topic -i -t /world/sydney_regatta/clock` should show **one publisher**.
 
 ## Terminal 4 — open the clickable Gazebo viewer
 
@@ -93,10 +100,11 @@ is unnecessary for clicks. Arrival/failure disarms the boat. A new click request
 cancellation of the previous click goal before sending a replacement. Do not use
 clicks, terminal waypoint missions and RViz goals at the same time.
 
-Clicks intersect mean water level `z=0`. The bridge aligns Gazebo coordinates
-with the GPS/IMU navigation frame using synchronized world and navigation boat
-poses. Gazebo pose is used for GUI coordinate conversion only, not localization
-or TF. Stale alignment or destinations outside the bounded water map are rejected;
+Clicks intersect mean water level `z=0`. The bridge converts Gazebo coordinates
+using the first GNSS fix, initial IMU heading, antenna mounting geometry and the
+world's fixed WGS84 geographic reference. No boat ground-truth pose is read,
+even for clicks. A missing datum, stale navigation pose or destinations outside
+the bounded water map are rejected;
 obstacles are checked by Nav2. The current bridge assumes identity `map -> odom`.
 If a fault is reported, inspect Terminal 3 instead of repeatedly clicking to arm.
 
@@ -137,7 +145,8 @@ Waypoints are absolute **`[x, y, yaw]`** triples in the local `map` frame:
   IMU heading and +Y left. Restarting localization alone can change this datum.
 - `(4,0,0)` means four metres forward from that origin, not four metres from
   wherever the boat is now.
-- Use forward goals; reversing and spinning recoveries are disabled.
+- Translational reverse is disabled. The merged click controller can pivot toward
+  the route, with a LiDAR sweep check. This is distinct from a spin recovery.
 - Returning to `(0,0)` does not reset momentum, obstacles or costmaps. In
   `[0,0,4]`, the 4 is a heading in radians. For a fresh demo, follow the full reset
   procedure instead of driving back to the origin.
@@ -158,7 +167,10 @@ requires boat clearance. Rebuild and restart Terminal 1 after updating to load i
 the LiDAR layers and safety watchdogs remain active. The map is an assumed water
 prior, so stay in observed water and do not infer a mapped shoreline from it.
 
-The Nav2 cruise limit is **0.25 m/s**, with slower approaches. A long obstacle course
+The merged Nav2 requested cruise speed and adapter ceiling are **1.0 m/s**, with
+slower turns and an 8 m goal approach. A short sensor-only click/stop test passed;
+long-distance and obstacle-clearance validation at the higher speed is incomplete.
+A long obstacle course
 can take a few minutes. `status=4` and `error_code=0` mean action success; a
 multi-waypoint result should also have `missed_waypoints=[]`. Position tolerance
 is 0.8 m. A visible path alone does not prove the boat passed the obstacle safely.

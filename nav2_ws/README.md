@@ -7,12 +7,15 @@ These instructions start from **no running simulation processes**. Use a separat
 Ubuntu/WSL terminal for each numbered section. Every block includes its own
 working directory and environment setup.
 
-Navigation now defaults to **GPS + IMU localization**, using the installed Jazzy
+Navigation uses **GNSS + IMU localization only**, using the installed Jazzy
 `robot_localization` extended Kalman filter. GPS supplies position; IMU supplies
 orientation and angular velocity; the filter estimates linear velocity from
 successive positions. LiDAR still supplies obstacles. Accelerometer readings are
 not double-integrated into position. See [localization details](results/LOCALIZATION.md).
 This remains a simulation development baseline, not a physical-boat controller.
+The ground-truth launch mode and console entry point have been removed. No boat
+model/world pose topic is bridged or consumed, including by the click interface.
+See [the sensor-only audit](results/SENSOR_ONLY.md).
 
 After updating the code, rebuild once with all simulations stopped:
 
@@ -76,15 +79,17 @@ the boat. Do not send waypoint or RViz goals at the same time as GUI goals.
 Keep the bridge terminal running if it was started separately.
 
 Clicks are camera-ray intersections with mean water level `z=0`. The bridge
-aligns the Gazebo world with the current navigation frame using synchronized
-Gazebo boat pose and `/nav/odom`, supporting GPS/IMU and ground-truth localization.
-Gazebo pose translates GUI coordinates only; it does not publish localization
-or TF. The bridge rejects stale alignment and points outside the static
-water map or on its occupied/unknown cells. Nav2 checks its LiDAR obstacle
+uses `/nav/localization/world_to_map`, calculated from the first GNSS fix,
+IMU heading, antenna mounting offset and Sydney's fixed WGS84 geographic reference.
+It never reads Gazebo boat pose. The bridge rejects a missing datum, stale
+boat pose, and destinations outside the static map or on occupied/unknown cells.
+Nav2 checks its LiDAR obstacle
 costmaps during planning and control; a blocked destination may fail instead of
 being reachable. Waves, camera projection and the 0.8 m goal tolerance mean
 arrival is approximate. This tool is for this simulated Sydney world only.
-The bridge relies on the current identity `map -> odom` convention.
+The bridge relies on the current identity `map -> odom` convention. Sydney uses
+ENU world axes and heading zero; changing the world georeference requires updating
+the `world_latitude`, `world_longitude`, `world_altitude` localization parameters.
 
 Validation: the automated coordinate/navigation suite is under `src/vrx_nav2/test`.
 `test/click_goal_probe.py` is an explicit live smoke test that moves the boat
@@ -123,9 +128,9 @@ the waypoint frame. There is no AMCL initial-pose step. A stale GPS or IMU stops
 the navigation pose feed and the thrust watchdog disarms the boat; fresh EKF
 prediction messages cannot bypass this check.
 
-For a reversible comparison with the previous baseline, start Terminal 1 with
-`bash nav2_ws/run.sh localization:=ground_truth`. Never run both localization
-modes together. Existing demonstration obstacle coordinates assume the normal
+Only `localization:=gps_imu` is accepted; there is no ground-truth fallback.
+The previous implementation is archived under `nav2_ws/diagnostics/` for reference
+and is not installed as a navigation executable. Existing obstacle coordinates assume the normal
 fresh spawn; they are approximate relative to the measured GPS/IMU datum.
 
 ## Terminal 2 — arm and send waypoints
@@ -302,6 +307,32 @@ extracted Nav2 dependencies. A successful build ends with `1 package finished`.
 
 ## Understanding slow motion and stops
 
+### Clock jumps and disconnected TF trees
+
+On November 11, five Sydney servers were found publishing the same Gazebo world
+clock. One ROS bridge forwarded these competing clocks, repeatedly clearing TF
+and disconnecting `map` from `nav_base`. Counting ROS `/clock` publishers alone
+missed the source: check both sides while the problem is present:
+
+```bash
+ros2 topic info /clock --verbose
+gz topic -i -t /world/sydney_regatta/clock
+```
+
+Expect one clock publisher on each side. Start Terminal 1 with
+`bash nav2_ws/run.sh` so the session supervisor owns cleanup. It now refuses
+overlapping sessions and pre-existing Sydney servers in the same Gazebo
+partition, and handles SIGTERM/SIGHUP (including terminal closure) with descendant
+cleanup. Direct `ros2 launch` commands bypass this supervisor. Avoid Gazebo Reset
+while Nav2 is active; stop and restart the entire session instead.
+
+After competing clocks or a reset, disarm and restart Terminal 1 plus the viewers.
+Do not re-arm the old localization instance: stored timestamps and datum may
+belong to a different simulation run. If startup reports an existing server,
+stop its owning launch first. Inspect `ps -C ruby -o pid,ppid,args` for leftovers;
+identify the Sydney **server** before stopping it, rather than killing every
+Gazebo/ROS process or a GUI viewer.
+
 The default navigation map is now **200 × 200 m**, covering local x/y from
 `-100` to `100` m, rather than the original x `[-10,40]`, y `[-20,20]` course.
 RViz displays the map; its window and decorative grid do not limit movement.
@@ -313,7 +344,8 @@ cells are an assumed water prior, not proof of clear water or a surveyed shoreli
 Rebuild and restart Terminal 1 to load the new map; an already-running map server
 keeps its old map. Start the clickable Gazebo viewer and RViz as usual. A goal
 such as `[45,0,0]` is now inside the map, but actual reachability still depends on
-obstacles and boat motion. At 0.25 m/s, a 45 m trip takes at least three minutes.
+obstacles and boat motion. At 1.0 m/s, a 45 m trip takes at least 45 seconds,
+plus acceleration, turning and approach time.
 
 To restore the original small course for a wall-spanning demo, use:
 
@@ -330,6 +362,14 @@ Gazebo clicks complete within 0.8 m of the destination at any heading.
 Click routes use the Smac 2D planner and allow the boat to pivot toward the
 route. The planner reserves space for the hull to turn, and the thrust adapter
 checks LiDAR returns along the pivot.
+
+The merged upstream profile uses an 8 m approach slowdown, 0.05 m/s minimum approach
+speed, acceleration limits, obstacle speed regulation and sensor watchdogs.
+Short goals may spend most of their time approaching and remain slower than
+cruise speed. Rebuild and restart Terminal 1 to apply it. The faster profile has
+passed the automated checks and a short headless click/stop test; long-distance goal overshoot and obstacle clearance at
+this speed still require live validation. Restore `desired_linear_vel: 0.25` in
+`src/vrx_nav2/config/nav2.yaml` within this workspace for the previous profile.
 
 Read the gate from Terminal 2:
 

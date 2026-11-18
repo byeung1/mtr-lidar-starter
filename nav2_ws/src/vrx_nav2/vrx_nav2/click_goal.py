@@ -9,7 +9,7 @@ from ament_index_python.packages import get_package_share_directory
 from rclpy.action import ActionClient
 from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import PoseStamped, TransformStamped
 from nav_msgs.msg import OccupancyGrid, Odometry
 from nav_msgs.srv import GetMap
 from nav2_msgs.action import ComputePathToPose, FollowPath, NavigateToPose
@@ -19,10 +19,10 @@ from gz.transport13 import Node as GzNode
 from gz.msgs10.vector3d_pb2 import Vector3d
 from gz.msgs10.boolean_pb2 import Boolean
 from gz.msgs10.stringmsg_pb2 import StringMsg
-from gz.msgs10.pose_v_pb2 import Pose_V
 
-from .click_geometry import aligned_world_to_map
-from .core import quat_yaw, BASE_FRAME
+from .click_geometry import georeferenced_click
+from .core import BASE_FRAME
+from .localization_math import rotation
 
 
 class ClickGoal(Node):
@@ -33,9 +33,9 @@ class ClickGoal(Node):
         self.status_pub = self.gz.advertise('/nav/click_goal/status', StringMsg)
         self.gz.subscribe(Vector3d, '/nav/click_goal/world', self.on_click)
         self.gz.subscribe(Boolean, '/nav/click_goal/stop', self.on_stop)
-        # GUI-coordinate alignment only: never publishes navigation pose/TF.
-        self.world_pose = None
-        self.gz.subscribe(Pose_V, '/world/sydney_regatta/pose/info', self.on_world_pose)
+        self.alignment = None
+        self.create_subscription(TransformStamped, '/nav/localization/world_to_map', self.on_alignment,
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.action = ActionClient(self, NavigateToPose, '/navigate_to_pose')
         self.tree = str(Path(get_package_share_directory('vrx_nav2')) / 'behavior_trees' / 'click_to_pose.xml')
         self.arm = self.create_client(SetBool, '/nav/arm')
@@ -82,14 +82,17 @@ class ClickGoal(Node):
         pose.header, pose.pose = msg.header, msg.pose.pose
         self.pose, self.pose_wall = pose, time.monotonic()
 
-    def on_world_pose(self, msg):
-        for pose in msg.pose:
-            if pose.name == 'wamv':
-                q = pose.orientation
-                self.world_pose = (msg.header.stamp.sec+msg.header.stamp.nsec*1e-9,
-                                   time.monotonic(), (pose.position.x, pose.position.y,
-                                   quat_yaw((q.x, q.y, q.z, q.w))))
-                break
+    def on_alignment(self, msg):
+        if msg.header.frame_id != 'map' or msg.child_frame_id != 'gazebo_world':
+            return
+        t, q = msg.transform.translation, msg.transform.rotation
+        try:
+            rotation((q.x, q.y, q.z, q.w))
+            if not all(math.isfinite(v) for v in (t.x, t.y, t.z)):
+                return
+        except ValueError:
+            return
+        self.alignment = msg.transform
 
     def on_map(self, msg):
         if (msg.header.frame_id == 'map' and msg.info.resolution > 0 and msg.info.width and msg.info.height
@@ -147,15 +150,12 @@ class ClickGoal(Node):
             return
         stamp = self.pose.header.stamp.sec+self.pose.header.stamp.nanosec*1e-9
         now = self.get_clock().now().nanoseconds*1e-9
-        world = self.world_pose
-        if (world is None or time.monotonic()-world[1] > 1.
-                or abs(stamp-world[0]) > .15 or not -.1 <= now-stamp <= .8):
-            self.status('Cannot navigate: fresh synchronized GUI/boat alignment unavailable.')
+        if self.alignment is None or not -.1 <= now-stamp <= .8:
+            self.status('Cannot navigate: GNSS/IMU datum or fresh boat position unavailable.')
             return
-        p, q = self.pose.pose.position, self.pose.pose.orientation
+        t, q = self.alignment.translation, self.alignment.rotation
         try:
-            x, y = aligned_world_to_map(*value, world[2],
-                                       (p.x, p.y, quat_yaw((q.x, q.y, q.z, q.w))))
+            x, y = georeferenced_click(*value, (t.x, t.y, t.z), (q.x, q.y, q.z, q.w))
         except ValueError as error:
             self.status(str(error))
             return

@@ -1,4 +1,7 @@
-"""Simulation-only localization from native Gazebo Pose_V (preserves names)."""
+"""Archived ground-truth reference, excluded from the navigation package/launch.
+
+Historical source only. Sensor-only navigation must never import this module.
+"""
 import math
 from collections import deque
 import numpy as np

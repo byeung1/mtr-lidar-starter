@@ -29,3 +29,29 @@ def prepare_robot(directory, rate):
     target = Path(directory)/'navigation_robot.urdf'
     target.write_text(set_camera_rate(generated.stdout, rate))
     return str(target)
+
+
+def navigation_sensor_specs(sdf_text):
+    """Read calibrated sensor geometry from converted SDF, never model pose data."""
+    model = ET.fromstring(sdf_text).find('model')
+    specs = {}
+    kinds = {'imu': 'imu', 'navsat': 'gps', 'gpu_ray': 'lidar', 'gpu_lidar': 'lidar'}
+    for link in model.findall('link'):
+        for sensor in link.findall('sensor'):
+            kind = kinds.get(sensor.get('type'))
+            if kind is None:
+                continue
+            if kind in specs:
+                raise ValueError('Expected one navigation sensor of type '+kind)
+            pose = sensor.find('pose')
+            if pose is not None and pose.get('relative_to'):
+                raise ValueError('Sensor pose must be resolved relative to its link')
+            values = [float(v) for v in (sensor.findtext('pose') or '0 0 0 0 0 0').split()]
+            if len(values) != 6 or not all(math.isfinite(v) for v in values):
+                raise ValueError('Invalid sensor mounting pose')
+            link_name, name = link.get('name'), sensor.get('name')
+            specs[kind] = {'parent': 'wamv/'+link_name, 'child': 'wamv/'+link_name+'/'+name,
+                           'pose': values, 'topic': '/world/sydney_regatta/model/wamv/link/'+link_name+'/sensor/'+name}
+    if set(specs) != {'imu', 'gps', 'lidar'}:
+        raise ValueError('IMU, GPS and GPU LiDAR must all be present')
+    return specs

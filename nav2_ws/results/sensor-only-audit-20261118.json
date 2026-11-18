@@ -1,0 +1,266 @@
+{
+  "passed": true,
+  "wall_seconds": 20.00171539500002,
+  "counts": {
+    "imu": 1740,
+    "clock": 4350,
+    "gnss": 348,
+    "raw_cloud": 125,
+    "odom": 335,
+    "safety": 333,
+    "cloud": 17,
+    "health": 33
+  },
+  "clock_backwards": 0,
+  "state": {
+    "odom": {
+      "x": 3.1439874555766263,
+      "y": 0.07650811936671055,
+      "speed": -0.0027625849229584625
+    },
+    "safety": {
+      "armed": false,
+      "reason": "disarmed",
+      "left_N": 0.0,
+      "right_N": 0.0,
+      "speed": -0.0028260553760489217,
+      "yaw_rate": 0.014322663915661355,
+      "command_v": 0.0,
+      "command_w": 0.0,
+      "last_fault": "",
+      "last_fault_details": {}
+    },
+    "cloud": {
+      "received": 925,
+      "processed": 923,
+      "invalid": 0,
+      "dropped": 2,
+      "pending": 0,
+      "raw_wall_age": 0.051,
+      "processed_wall_age": 0.038,
+      "last_error": ""
+    },
+    "health": {
+      "source": "gps_imu_ekf",
+      "inputs_fresh": true,
+      "datum_initialized": true,
+      "error": "",
+      "input_wall_ages": {
+        "imu": 0.012948689000040758,
+        "gps": 0.039588270999956876
+      }
+    }
+  },
+  "navigation_subscriptions": {
+    "nav_lidar_bridge": [
+      [
+        "/clock",
+        [
+          "rosgraph_msgs/msg/Clock"
+        ]
+      ],
+      [
+        "/parameter_events",
+        [
+          "rcl_interfaces/msg/ParameterEvent"
+        ]
+      ],
+      [
+        "/wamv/thrusters/left/pos",
+        [
+          "std_msgs/msg/Float64"
+        ]
+      ],
+      [
+        "/wamv/thrusters/left/thrust",
+        [
+          "std_msgs/msg/Float64"
+        ]
+      ],
+      [
+        "/wamv/thrusters/right/pos",
+        [
+          "std_msgs/msg/Float64"
+        ]
+      ],
+      [
+        "/wamv/thrusters/right/thrust",
+        [
+          "std_msgs/msg/Float64"
+        ]
+      ]
+    ],
+    "sensor_localization": [
+      [
+        "/clock",
+        [
+          "rosgraph_msgs/msg/Clock"
+        ]
+      ],
+      [
+        "/nav/localization/filtered",
+        [
+          "nav_msgs/msg/Odometry"
+        ]
+      ],
+      [
+        "/tf",
+        [
+          "tf2_msgs/msg/TFMessage"
+        ]
+      ],
+      [
+        "/tf_static",
+        [
+          "tf2_msgs/msg/TFMessage"
+        ]
+      ],
+      [
+        "/wamv/sensors/gps/gps/fix",
+        [
+          "sensor_msgs/msg/NavSatFix"
+        ]
+      ],
+      [
+        "/wamv/sensors/imu/imu/data",
+        [
+          "sensor_msgs/msg/Imu"
+        ]
+      ]
+    ],
+    "sensor_ekf": [
+      [
+        "/clock",
+        [
+          "rosgraph_msgs/msg/Clock"
+        ]
+      ],
+      [
+        "/nav/localization/gps",
+        [
+          "nav_msgs/msg/Odometry"
+        ]
+      ],
+      [
+        "/nav/localization/imu",
+        [
+          "sensor_msgs/msg/Imu"
+        ]
+      ],
+      [
+        "/parameter_events",
+        [
+          "rcl_interfaces/msg/ParameterEvent"
+        ]
+      ],
+      [
+        "/set_pose",
+        [
+          "geometry_msgs/msg/PoseWithCovarianceStamped"
+        ]
+      ]
+    ],
+    "nav_cloud_filter": [
+      [
+        "/clock",
+        [
+          "rosgraph_msgs/msg/Clock"
+        ]
+      ],
+      [
+        "/lidar/points",
+        [
+          "sensor_msgs/msg/PointCloud2"
+        ]
+      ],
+      [
+        "/tf",
+        [
+          "tf2_msgs/msg/TFMessage"
+        ]
+      ],
+      [
+        "/tf_static",
+        [
+          "tf2_msgs/msg/TFMessage"
+        ]
+      ]
+    ],
+    "sim_thrust_adapter": [
+      [
+        "/clock",
+        [
+          "rosgraph_msgs/msg/Clock"
+        ]
+      ],
+      [
+        "/nav/cloud_status",
+        [
+          "std_msgs/msg/String"
+        ]
+      ],
+      [
+        "/nav/cmd_vel",
+        [
+          "geometry_msgs/msg/Twist"
+        ]
+      ],
+      [
+        "/nav/odom",
+        [
+          "nav_msgs/msg/Odometry"
+        ]
+      ],
+      [
+        "/nav/safety_points",
+        [
+          "sensor_msgs/msg/PointCloud2"
+        ]
+      ]
+    ],
+    "gazebo_click_goal": [
+      [
+        "/clock",
+        [
+          "rosgraph_msgs/msg/Clock"
+        ]
+      ],
+      [
+        "/map",
+        [
+          "nav_msgs/msg/OccupancyGrid"
+        ]
+      ],
+      [
+        "/nav/localization/world_to_map",
+        [
+          "geometry_msgs/msg/TransformStamped"
+        ]
+      ],
+      [
+        "/nav/odom",
+        [
+          "nav_msgs/msg/Odometry"
+        ]
+      ],
+      [
+        "/navigate_to_pose/_action/feedback",
+        [
+          "nav2_msgs/action/NavigateToPose_FeedbackMessage"
+        ]
+      ],
+      [
+        "/navigate_to_pose/_action/status",
+        [
+          "action_msgs/msg/GoalStatusArray"
+        ]
+      ]
+    ]
+  },
+  "forbidden_pose_topics": [],
+  "lidar_mount_xyz": [
+    0.7,
+    0.0,
+    1.8
+  ]
+}

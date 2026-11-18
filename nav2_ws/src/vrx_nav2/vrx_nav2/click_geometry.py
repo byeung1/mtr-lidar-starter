@@ -1,20 +1,23 @@
-"""Coordinate contract shared with simulation ground-truth localization."""
+"""Coordinate conversions for GNSS-georeferenced GUI clicks."""
 import math
+import numpy as np
+from .localization_math import rotation
 
 
-def aligned_world_to_map(x, y, world_pose, map_pose):
-    """Align GUI coordinates using simultaneous boat poses in both frames."""
-    wx, wy, wyaw = world_pose
-    mx, my, myaw = map_pose
-    dx, dy = world_to_map(x, y, wx, wy, wyaw-myaw)
-    if not all(math.isfinite(v) for v in map_pose):
-        raise ValueError('Boat pose must be finite')
-    return mx+dx, my+dy
-
-
-def world_to_map(x, y, origin_x=-532., origin_y=162., origin_yaw=1.):
-    if not all(math.isfinite(v) for v in (x, y, origin_x, origin_y, origin_yaw)):
+def georeferenced_click(x, y, translation, quaternion):
+    values = [x, y, *translation]
+    if not all(math.isfinite(v) for v in values):
         raise ValueError('Coordinates must be finite')
-    dx, dy = x-origin_x, y-origin_y
-    c, s = math.cos(origin_yaw), math.sin(origin_yaw)
-    return c*dx+s*dy, -s*dx+c*dy
+    point = rotation(quaternion) @ np.array([x, y, 0.])+translation
+    return float(point[0]), float(point[1])
+
+
+def map_goal_to_world(x, y, translation, quaternion):
+    """Inverse of the water-plane projection, for the sensor-only smoke probe."""
+    if not all(math.isfinite(v) for v in (x, y, *translation)):
+        raise ValueError('Coordinates must be finite')
+    plane = rotation(quaternion)[:2, :2]
+    if abs(np.linalg.det(plane)) < 1e-6:
+        raise ValueError('Water plane is not projectable into the map')
+    world = np.linalg.solve(plane, np.array([x, y])-np.asarray(translation)[:2])
+    return float(world[0]), float(world[1])

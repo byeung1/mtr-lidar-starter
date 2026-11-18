@@ -3,7 +3,8 @@
 This is a separate ROS workspace and package. It leaves the starter's NumPy
 Processor, Pygame viewer, recordings, and VRX source unchanged. This first version
 defaults to simulated GPS + IMU localization through a Jazzy robot_localization
-EKF. Ground truth is an explicit fallback (`localization:=ground_truth`). It is a development baseline,
+EKF. Ground-truth localization is disabled and no pose topics are bridged.
+See [the sensor-only audit](results/SENSOR_ONLY.md). It is a development baseline,
 not a validated autonomous boat controller.
 
 ## Start
@@ -135,42 +136,39 @@ The inspected ROS sensor interfaces include
 `/wamv/sensors/imu/imu/data` (`Imu`). They are now fused in the default baseline.
 VRX's default launch had sensor TF and joint states but no ROS odometry.
 
-The following describes only the optional ground-truth fallback; the default
-sensor pipeline, datum, safety gate and limitations are documented in
-[LOCALIZATION.md](results/LOCALIZATION.md).
-
-Ground truth subscribes natively to Gazebo
-`/world/sydney_regatta/pose/info` and selects the model named `wamv`. This avoids
-losing the model name when the world Pose_V is converted to ROS TFMessage.
-The Gazebo message's simulation timestamp is retained; body velocity is estimated
-from successive poses and smoothed. This is perfect-position simulation data,
-not a realistic noise model.
-
-The local map origin is the inspected spawn position `(-532,162)` in Gazebo,
-rotated by the spawn yaw of 1 radian. Thus local +X is the original forward
-direction; +Y is left. The chain is:
+The first accepted GNSS fix and IMU heading define the map origin and axes.
+The chain is:
 
 ```text
 map -> odom -> nav_base -> wamv/wamv/base_link
-                        -> existing sensor TF ->
-                           wamv/wamv/base_link/lidar_wamv_sensor
+                        -> robot-description link TF -> sensor mount TF
 ```
 
-`map -> odom` is identity for this non-drifting ground-truth baseline.
-`odom -> nav_base` is horizontal pose; `nav_base ->` the real hull frame retains
-heave, roll and pitch. Existing VRX robot_state_publisher/sensor broadcasters
-remain responsible for their original transforms. This package does not publish
-a duplicate LiDAR mounting transform. The live mounting TF was verified as
-`(0.7,0,1.8)` with no rotation: +X forward, +Y left, +Z up.
+`map -> odom` is identity. `odom -> nav_base` is estimated planar pose;
+`nav_base ->` hull retains estimated heave, roll and pitch. Both come from the
+freshness-gated GNSS/IMU EKF. There is no simulator model-pose authority.
 
-The launch disables VRX's competition-topic bridge and bridges the always-named
-`/world/sydney_regatta/clock` to ROS `/clock`. Gazebo's global `/clock` may be
-suppressed if another simulator was present at startup, so bridging it blindly
-caused a real zero-clock failure during development. All ROS nodes use sim time.
+VRX runs with `sim_mode:=sim`, which spawns the boat without its stock pose
+bridges or pose TF broadcaster. Our bridge carries GNSS, IMU, GPU LiDAR,
+joint states for robot geometry, simulation clock and thruster commands only.
+Robot-state-publisher uses the unchanged generated URDF and joint states; the
+three sensor frames are static transforms read from the converted SDF. LiDAR
+mounting is `(0.7,0,1.8)` with aligned axes. Cameras remain in the model but are
+not bridged into navigation. No global position or velocity comes from joints.
+
+The always-named `/world/sydney_regatta/clock` is bridged to ROS `/clock`.
+All navigation nodes use simulation time. The old ground-truth implementation is
+archived under `nav2_ws/diagnostics/` and has no launch option or console entry.
+
+The click bridge consumes `/nav/localization/world_to_map`, a latched transform
+message derived from the initial GNSS datum, IMU heading, GPS antenna geometry
+and fixed geographic world reference. This message is not published into `/tf`
+and contains no model-pose reading. Its current projection assumes Sydney's ENU
+world axes and zero world heading. See the sensor-only report for test scope.
 
 For a real robot, validate and calibrate the GPS/IMU pipeline, heading source,
 covariances and outage behavior, and provide continuous local odometry where
-required. Do not use the ground-truth fallback. Latitude/longitude waypoint conversion is a
+required. Latitude/longitude waypoint conversion is a
 separate later integration. Do not add AMCL without its map/sensor prerequisites.
 
 ## Costmaps and boat motion assumptions
@@ -200,13 +198,17 @@ both costmaps. A general initially-unknown exploration system is not implemented
 The model has 4 m main hull collisions plus bow and aft motor/propeller geometry,
 with thrusters at y = +/-1.027135 m. A conservative rectangular envelope is
 x=[-3.1,2.7], y=[-1.4,1.4] m, plus 0.2 m padding. Inflation is 4 m; it is a graded
-cost field, not four metres of guaranteed hard clearance. Smac Hybrid checks the
-full footprint with Dubins forward-only paths and a 4 m minimum turning radius.
+cost field, not four metres of guaranteed hard clearance. Terminal waypoint
+routes use Smac Hybrid with Dubins forward-only paths and a 4 m minimum turning
+radius. Click routes use Smac 2D with a conservative 3.45 m global radius plus
+padding to reserve turning space. The local costmap retains the rectangular hull.
 
-Regulated Pure Pursuit now follows these paths at at most 0.25 m/s, with a
+Regulated Pure Pursuit now requests up to 1.0 m/s, with a
 1.25–2.5 m lookahead, curvature/cost regulation and collision checking. The
-November 9 tuning disables endpoint extrapolation and retains the existing
-position/heading goal tolerances; see results/ARRIVAL.md. It has no boat
+November 9 tuning disabled endpoint extrapolation; the merged upstream controller
+now allows pivoting toward a route and slows over an 8 m goal approach. Click
+goals accept any final heading; terminal waypoints retain heading tolerance.
+See results/ARRIVAL.md for the older configuration's tests. It has no boat
 hydrodynamic model. The adapter closes a simple surge/yaw velocity loop using
 the inspected drag coefficients, differential thrust, and conservative limits.
 It is not an ideal differential-drive mapping, but it is still an initial
@@ -225,8 +227,10 @@ uses force-command mode despite `velocity_control=true` (that setting directly
 controls propeller rotation internally). This package holds steering angles at
 zero, mixes total surge force and yaw moment using the actual thruster spacing,
 and limits each thruster to [-100,180] N, far below the model's positive limit.
-Negative thrust is permitted for braking/steering; negative-speed navigation and
-pure-spin commands are rejected. No ESP32 PWM values are used.
+Negative thrust is permitted for braking/steering; negative-speed navigation is
+rejected. Pivot commands are allowed up to 0.22 rad/s and checked against a swept
+LiDAR hull envelope. Translating yaw commands are capped at 0.12 rad/s. No ESP32
+PWM values are used.
 
 Target acceleration is limited to +0.08/-0.12 m/s² and thrust slew to
 +80/-120 N/s in simulation time. Repeated simulation-clock values hold the
