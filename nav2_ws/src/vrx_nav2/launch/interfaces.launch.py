@@ -62,6 +62,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('start_sim', default_value='true'),
         DeclareLaunchArgument('initially_armed', default_value='false'),
+        DeclareLaunchArgument('simulate_pwm', default_value='true',
+                             description='Enable the Gazebo PWM actuator driver'),
         DeclareLaunchArgument('localization', default_value='gps_imu', choices=['gps_imu'],
                              description='Sensor-only localization; no ground-truth fallback'),
         DeclareLaunchArgument('camera_rate', default_value='2.0',
@@ -84,4 +86,6 @@ def generate_launch_description():
         Node(package='vrx_nav2', executable='cloud_filter', parameters=[{'use_sim_time': True}], output='screen'),
         Node(package='vrx_nav2', executable='thrust_adapter', output='screen', parameters=[{
             'use_sim_time': True, 'initially_armed': LaunchConfiguration('initially_armed')}]),
+        Node(package='vrx_nav2', executable='pwm_simulator', output='screen',
+             condition=IfCondition(LaunchConfiguration('simulate_pwm'))),
     ])

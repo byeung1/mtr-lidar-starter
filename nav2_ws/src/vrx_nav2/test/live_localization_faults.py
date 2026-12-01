@@ -14,7 +14,7 @@ from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import Imu, NavSatFix, PointCloud2
 from sensor_msgs_py import point_cloud2
-from std_msgs.msg import Header, String
+from std_msgs.msg import Header, String, Float64
 from std_srvs.srv import SetBool
 from vrx_nav2.core import HULL_FRAME, BASE_FRAME
 from vrx_nav2.sensor_localization import SensorLocalization
@@ -26,7 +26,7 @@ def main():
               '/nav/localization/imu', '/nav/localization/gps', '/nav/localization/filtered',
               '/nav/localization/status', '/nav/odom', '/nav/cmd_vel', '/nav/safety_points',
               '/nav/safety_status', '/nav/cloud_status', '/nav/arm']
-    topics += [f'/wamv/thrusters/{side}/{kind}' for side in ('left', 'right') for kind in ('thrust', 'pos')]
+    topics += [f'/wamv/thrusters/{side}/{kind}' for side in ('left', 'right') for kind in ('thrust', 'pos', 'pwm')]
     # Include argv[0]: rclpy treats the first element as the executable name.
     # A separate DDS domain provides isolation even if a remap is malformed.
     args = ['localization_fault_probe', '--ros-args']
@@ -34,6 +34,8 @@ def main():
         args += ['-r', f'{topic}:=/localization_test{topic}']
     rclpy.init(args=args, domain_id=87)
     sensor, adapter = SensorLocalization(), ThrustAdapter()
+    for side in ('left', 'right'):
+        assert adapter.count_publishers(f'/localization_test/wamv/thrusters/{side}/thrust') == 0
     probe = rclpy.create_node('localization_fault_probe')
     executor = SingleThreadedExecutor()
     for node in (sensor, adapter, probe):
@@ -49,6 +51,10 @@ def main():
         ('ekf', Odometry, '/nav/localization/filtered'), ('cloud', PointCloud2, '/nav/safety_points'),
         ('cmd', Twist, '/nav/cmd_vel')]}
     state = {}
+    pwm_state = {}
+    for side in ('left', 'right'):
+        probe.create_subscription(Float64, f'/wamv/thrusters/{side}/pwm',
+                                  lambda msg, side=side: pwm_state.update({side: msg.data}), 10)
     probe.create_subscription(String, '/nav/safety_status', lambda m: state.update(json.loads(m.data)), 10)
     arm = probe.create_client(SetBool, '/nav/arm')
 
@@ -98,10 +104,12 @@ def main():
                 step()
             assert future.result().success, future.result().message
             run(.5)
-            assert state.get('armed') and abs(state.get('left_N', 0))+abs(state.get('right_N', 0)) > 0, state
+            assert state.get('armed') and abs(state.get('left_pwm_us', 1500)-1500)+abs(state.get('right_pwm_us', 1500)-1500) > 0, state
+            assert any(abs(pwm_state.get(side, 1500.)-1500.) > 0 for side in ('left', 'right')), pwm_state
             run(2.5, missing)
             assert not state.get('armed') and state.get('last_fault') == 'stale_pose', state
-            assert state.get('left_N') == 0 and state.get('right_N') == 0, state
+            assert state.get('left_pwm_us') == 1500 and state.get('right_pwm_us') == 1500, state
+            assert pwm_state == {'left': 1500., 'right': 1500.}, pwm_state
             run(1.)
             assert not state.get('armed'), 'sensor recovery must not auto-arm'
             print(json.dumps({'missing_sensor': missing, 'passed': True, 'state': state}), flush=True)

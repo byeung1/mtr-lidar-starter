@@ -13,5 +13,6 @@ setup(name='vrx_nav2', version='0.1.0', packages=['vrx_nav2'],
           'sensor_localization = vrx_nav2.sensor_localization:main',
           'cloud_filter = vrx_nav2.cloud_filter:main',
           'thrust_adapter = vrx_nav2.thrust_adapter:main',
+          'pwm_simulator = vrx_nav2.pwm_simulator:main',
           'waypoints = vrx_nav2.waypoints:main',
           'click_goal = vrx_nav2.click_goal:main']})

@@ -1,4 +1,4 @@
-"""Only simulated VRX thrust. Wall-clock watchdogs survive paused simulation."""
+"""PWM command output with wall-clock watchdogs."""
 import json
 import math
 import time
@@ -12,7 +12,7 @@ from sensor_msgs.msg import PointCloud2
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Float64, String
 from std_srvs.srv import SetBool
-from .core import BASE_FRAME, Sample, ThrustControl, obstacle_limited_command
+from .core import BASE_FRAME, Sample, ThrustControl, PwmMapping, obstacle_limited_command
 
 
 class ThrustAdapter(Node):
@@ -27,10 +27,15 @@ class ThrustAdapter(Node):
         self.velocity = (0., 0.)
         self.points = np.empty((0, 3))
         self.control = ThrustControl()
+        self.declare_parameter('pwm_min_us', 1100.)
+        self.declare_parameter('pwm_neutral_us', 1500.)
+        self.declare_parameter('pwm_max_us', 1900.)
+        self.pwm = PwmMapping(self.get_parameter('pwm_min_us').value,
+                              self.get_parameter('pwm_neutral_us').value,
+                              self.get_parameter('pwm_max_us').value)
         self.previous_sim = None
-        self.left = self.create_publisher(Float64, '/wamv/thrusters/left/thrust', 10)
-        self.right = self.create_publisher(Float64, '/wamv/thrusters/right/thrust', 10)
-        self.steering = [self.create_publisher(Float64, f'/wamv/thrusters/{side}/pos', 10) for side in ('left', 'right')]
+        self.left_pwm = self.create_publisher(Float64, '/wamv/thrusters/left/pwm', 10)
+        self.right_pwm = self.create_publisher(Float64, '/wamv/thrusters/right/pwm', 10)
         self.status = self.create_publisher(String, '/nav/safety_status', 10)
         self.create_subscription(Twist, '/nav/cmd_vel', self.on_command, 10)
         self.create_subscription(Odometry, '/nav/odom', self.on_pose, 10)
@@ -114,15 +119,14 @@ class ThrustAdapter(Node):
         response.message = fault if req.data and fault else ('armed' if self.armed else 'disarmed')
         return response
 
-    def publish_force(self, left, right):
-        self.left.publish(Float64(data=float(left)))
-        self.right.publish(Float64(data=float(right)))
-        for pub in self.steering:
-            pub.publish(Float64(data=0.))  # Keep both azimuth joints straight.
+    def publish_pwm(self, left, right):
+        left_us, right_us = self.pwm.from_force(left), self.pwm.from_force(right)
+        self.left_pwm.publish(Float64(data=left_us))
+        self.right_pwm.publish(Float64(data=right_us))
 
     def neutral(self):
         self.control.zero()
-        self.publish_force(0., 0.)
+        self.publish_pwm(0., 0.)
 
     def tick(self):
         now, sim = time.monotonic(), self.sim_now()
@@ -160,10 +164,11 @@ class ThrustAdapter(Node):
         if reason:
             self.neutral()
         else:
-            self.publish_force(*self.control.step(*command, *self.velocity, dt))
+            self.publish_pwm(*self.control.step(*command, *self.velocity, dt))
         self.reason = reason or 'running'
         self.status.publish(String(data=json.dumps(dict(armed=self.armed, reason=self.reason,
-            left_N=self.control.left, right_N=self.control.right,
+            left_pwm_us=self.pwm.from_force(self.control.left),
+            right_pwm_us=self.pwm.from_force(self.control.right),
             speed=self.velocity[0], yaw_rate=self.velocity[1],
             command_v=self.command[0], command_w=self.command[1], last_fault=self.last_fault,
             last_fault_details=self.last_fault_details))))

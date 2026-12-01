@@ -1,5 +1,28 @@
 # Start VRX, Nav2, waypoints and the viewers
 
+## PWM command output
+
+The thruster adapter publishes `std_msgs/msg/Float64` pulse widths in microseconds
+on `/wamv/thrusters/left/pwm` and `/wamv/thrusters/right/pwm` at its 20 Hz control
+rate. This rate is the ROS command update rate. An ESC driver generates the
+electrical pulses at the frequency required by the hardware.
+
+Defaults are 1100 us reverse, 1500 us neutral and 1900 us forward. Configure the
+adapter's `pwm_min_us`, `pwm_neutral_us` and `pwm_max_us` parameters at startup.
+Stops, disarming and watchdog faults publish neutral on both PWM topics.
+`/nav/safety_status` includes `left_pwm_us` and `right_pwm_us`.
+
+The controller's actuator output consists only of the two PWM topics. The
+separate `pwm_simulator` node consumes them and drives Gazebo's force interface.
+It starts with the interfaces launch file. Set `simulate_pwm:=false` to disable
+this Gazebo driver when using a hardware PWM driver. If changing PWM limits,
+configure the same limits on both nodes.
+
+The linear simulation mapping associates -100 N with minimum PWM, 0 N with
+neutral and 180 N with maximum PWM. These defaults are simulation assumptions. A
+physical deployment requires the ESC's pulse limits and measured thruster
+calibration, plus a hardware driver that returns to neutral on command loss.
+
 For a terminal-by-terminal demonstration with waypoint missions and reproducible
 obstacle spawn commands, use [DEMO_README.md](demo/DEMO_README.md).
 

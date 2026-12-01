@@ -2,7 +2,38 @@ import math
 import numpy as np
 import pytest
 from vrx_nav2.core import (Sample, ThrustControl, filter_points, rotation,
-                           quat_mul, yaw_quat, imminent_obstacle, LatestCloudQueue)
+                           quat_mul, yaw_quat, imminent_obstacle, LatestCloudQueue, PwmMapping)
+
+
+@pytest.mark.parametrize('force,pulse', [(-200, 1100), (-100, 1100), (-50, 1300),
+                                       (0, 1500), (90, 1700), (180, 1900), (300, 1900)])
+def test_pwm_mapping_and_simulated_force(force, pulse):
+    mapping = PwmMapping()
+    assert mapping.from_force(force) == pytest.approx(pulse)
+    assert mapping.to_force(pulse) == pytest.approx(max(-100, min(180, force)))
+
+
+@pytest.mark.parametrize('value', [math.nan, math.inf, -math.inf])
+def test_pwm_invalid_values_are_neutral(value):
+    mapping = PwmMapping()
+    assert mapping.from_force(value) == 1500
+    assert mapping.to_force(value) == 0
+
+
+def test_pwm_custom_limits_and_stop():
+    mapping = PwmMapping(1000, 1450, 2000)
+    assert mapping.from_force(180) == 2000
+    assert mapping.from_force(-100) == 1000
+    assert mapping.to_force(3000) == 180
+    assert mapping.to_force(500) == -100
+    assert tuple(mapping.from_force(force) for force in ThrustControl().zero()) == (1450, 1450)
+
+
+@pytest.mark.parametrize('limits', [(1500, 1100, 1900), (1100, 1500, 1500),
+                                   (0, 1500, 1900), (1100, math.nan, 1900)])
+def test_pwm_rejects_invalid_configuration(limits):
+    with pytest.raises(ValueError):
+        PwmMapping(*limits)
 
 
 def test_mount_axes_and_self_water_filter():

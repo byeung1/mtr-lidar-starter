@@ -162,6 +162,37 @@ class Sample:
                 and -.05 <= sim_now-self.stamp <= max_sim_age)
 
 
+@dataclass(frozen=True)
+class PwmMapping:
+    """Linear simulation mapping. Pulse widths are microseconds, forces are N."""
+    minimum_us: float = 1100.
+    neutral_us: float = 1500.
+    maximum_us: float = 1900.
+
+    def __post_init__(self):
+        values = (self.minimum_us, self.neutral_us, self.maximum_us)
+        if not all(math.isfinite(value) for value in values) or not (
+                0 < self.minimum_us < self.neutral_us < self.maximum_us):
+            raise ValueError('PWM limits must be finite, positive and min < neutral < max')
+
+    def from_force(self, force):
+        if not math.isfinite(force):
+            return self.neutral_us
+        force = max(-100., min(180., force))
+        span = self.maximum_us-self.neutral_us if force >= 0 else self.neutral_us-self.minimum_us
+        limit = 180. if force >= 0 else 100.
+        return self.neutral_us + force*span/limit
+
+    def to_force(self, pulse_us):
+        if not math.isfinite(pulse_us):
+            return 0.
+        pulse_us = max(self.minimum_us, min(self.maximum_us, pulse_us))
+        offset = pulse_us-self.neutral_us
+        span = self.maximum_us-self.neutral_us if offset >= 0 else self.neutral_us-self.minimum_us
+        limit = 180. if offset >= 0 else 100.
+        return offset*limit/span
+
+
 class ThrustControl:
     """Feedback around VRX drag; NOT a physical PWM/ESC controller."""
     def __init__(self):
